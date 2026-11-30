@@ -1,0 +1,133 @@
+import 'dotenv/config';
+import bcrypt from 'bcryptjs';
+import {PrismaClient} from '@prisma/client';
+import {courseSeed} from '../src/content.js';
+import {hindiCourseSeed} from '../src/hindi-content.js';
+const prisma=new PrismaClient();
+async function main(){
+ const courses = [
+  {
+   id: 'spanish-english-course',
+   title: 'Spanish for everyday life',
+   nativeLang: 'English',
+   targetLang: 'Spanish',
+   description: 'Bite-sized lessons for everyday Spanish.',
+   content: courseSeed
+  },
+  {
+   id: 'hindi-english-course',
+   title: 'Hindi for everyday life',
+   nativeLang: 'English',
+   targetLang: 'Hindi',
+   description: 'Bite-sized lessons for everyday Hindi.',
+   content: hindiCourseSeed
+  }
+ ];
+
+ for (const config of courses) {
+  const course = await prisma.course.upsert({
+   where: { id: config.id },
+   create: {
+    id: config.id,
+    title: config.title,
+    nativeLang: config.nativeLang,
+    targetLang: config.targetLang,
+    description: config.description
+   },
+   update: {
+    title: config.title,
+    description: config.description,
+    nativeLang: config.nativeLang,
+    targetLang: config.targetLang
+   }
+  });
+
+  for (let i = 0; i < config.content.length; i++) {
+   const skillData = config.content[i];
+   const skill = await prisma.skill.upsert({
+    where: {
+     courseId_rowPosition_colPosition: {
+      courseId: course.id,
+      rowPosition: i,
+      colPosition: 0
+     }
+    },
+    create: {
+     courseId: course.id,
+     rowPosition: i,
+     colPosition: 0,
+     title: skillData.title,
+     description: skillData.description,
+     emoji: skillData.emoji
+    },
+    update: {
+     title: skillData.title,
+     description: skillData.description,
+     emoji: skillData.emoji
+    }
+   });
+
+   for (let j = 0; j < skillData.lessons.length; j++) {
+    const lessonData = skillData.lessons[j];
+    const lesson = await prisma.lesson.upsert({
+     where: {
+      skillId_order: {
+       skillId: skill.id,
+       order: j
+      }
+     },
+     create: {
+      skillId: skill.id,
+      order: j,
+      title: lessonData.title,
+      xpReward: 10
+     },
+     update: {
+      title: lessonData.title
+     }
+    });
+
+    for (const exerciseData of lessonData.exercises) {
+     const [prompt, answer, options, explanation] = exerciseData;
+     const found = await prisma.exercise.findFirst({
+      where: { lessonId: lesson.id, prompt }
+     });
+
+     if (found) {
+      await prisma.exercise.update({
+       where: { id: found.id },
+       data: { answer, options, explanation, type: 'translation' }
+      });
+     } else {
+      await prisma.exercise.create({
+       data: {
+        lessonId: lesson.id,
+        type: 'translation',
+        prompt,
+        answer,
+        options,
+        explanation,
+        difficulty: 1
+       }
+      });
+     }
+    }
+   }
+  }
+ }
+ const achievements=[
+  ['FIRST_LESSON','First steps','Complete your first lesson','🌅'],
+  ['STREAK_3','On a roll','Reach a 3-day streak','🔥'],
+  ['SKILLS_3','Skill builder','Complete three skills','⭐'],
+  ['GEMS_100','Gem collector','Collect 100 gems','💎']
+ ];
+ for(const [code,title,description,icon] of achievements)await prisma.achievement.upsert({where:{code},create:{code,title,description,icon},update:{title,description,icon}});
+ const adminEmail=process.env.SEED_ADMIN_EMAIL;
+ const adminPassword=process.env.SEED_ADMIN_PASSWORD;
+ if(adminEmail&&adminPassword&&adminPassword.length>=12){
+  await prisma.user.upsert({where:{email:adminEmail.toLowerCase()},create:{email:adminEmail.toLowerCase(),username:'admin_'+adminEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g,'').slice(0,15),passwordHash:await bcrypt.hash(adminPassword,12),isAdmin:true},update:{isAdmin:true}});
+  console.log('Admin user created/updated from SEED_ADMIN_* env values.');
+ }
+ console.log('Seed complete.');
+}
+main().catch(e=>{console.error(e);process.exit(1)}).finally(()=>prisma.$disconnect());

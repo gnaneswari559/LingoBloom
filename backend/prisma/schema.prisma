@@ -1,0 +1,261 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+}
+enum ExerciseType {
+  translation
+  listening
+  speaking
+  matching
+  fill_blank
+  type_answer
+}
+
+enum LeagueTier {
+  BRONZE
+  SILVER
+  GOLD
+  SAPPHIRE
+  RUBY
+  EMERALD
+  AMETHYST
+  PEARL
+  OBSIDIAN
+  DIAMOND
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+model LeagueGroup {
+  id        String @id @default(cuid())
+  weekStart DateTime
+  tier      LeagueTier
+  createdAt DateTime @default(now())
+  members   User[]
+  @@index([weekStart,tier])
+}
+model User {
+  id             String @id @default(cuid())
+  email          String @unique
+  username       String @unique
+  passwordHash   String
+  nativeLang     String @default("English")
+  targetLang     String @default("Spanish")
+  dailyGoal      Int @default(10)
+  timezone       String @default("Asia/Kolkata")
+  streakCount    Int @default(0)
+  bestStreak     Int @default(0)
+  lastLessonDate String?
+  streakFreezes  Int @default(0)
+  gems           Int @default(75)
+  hearts         Int @default(5)
+  xp             Int @default(0)
+  weeklyXp       Int @default(0)
+  leagueTier     LeagueTier @default(BRONZE)
+  leagueGroupId  String?
+  leagueWeekStart DateTime?
+  leagueGroup    LeagueGroup? @relation(fields:[leagueGroupId],references:[id],onDelete:SetNull)
+  isAdmin        Boolean @default(false)
+  isInstructor   Boolean @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  refreshTokens  RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  skillProgress  UserSkillProgress[]
+  exerciseHistory ExerciseHistory[]
+  reviews        SpacedRepetition[]
+  lessonCompletions LessonCompletion[]
+  questProgress  QuestProgress[]
+  achievements  UserAchievement[]
+  events        UserEvent[]
+  managedCourses Course[] @relation("CourseOwner")
+  sentFriendRequests Friend[] @relation("friendA")
+  receivedFriendRequests Friend[] @relation("friendB")
+}
+model RefreshToken {
+  id        String @id @default(cuid())
+  tokenHash String @unique
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@index([userId])
+}
+model Course {
+  id          String @id @default(cuid())
+  title       String
+  nativeLang  String
+  targetLang  String
+  description String
+  createdById String?
+  skills      Skill[]
+  createdBy   User? @relation("CourseOwner",fields:[createdById],references:[id],onDelete:SetNull)
+  createdAt   DateTime @default(now())
+  @@index([createdById])
+}
+model Skill {
+  id          String @id @default(cuid())
+  courseId    String
+  title       String
+  description String
+  emoji       String @default("🌱")
+  rowPosition Int
+  colPosition Int @default(0)
+  lessons     Lesson[]
+  progress    UserSkillProgress[]
+  course      Course @relation(fields:[courseId],references:[id],onDelete:Cascade)
+  @@unique([courseId,rowPosition,colPosition])
+  @@index([courseId,rowPosition])
+}
+model Lesson {
+  id          String @id @default(cuid())
+  skillId     String
+  title       String
+  order       Int
+  xpReward    Int @default(10)
+  content     String @default("")
+  exercises   Exercise[]
+  vocabulary  Vocabulary[]
+  skill       Skill @relation(fields:[skillId],references:[id],onDelete:Cascade)
+  completions LessonCompletion[]
+  @@unique([skillId,order])
+}
+model Exercise {
+  id          String @id @default(cuid())
+  lessonId    String
+  type        ExerciseType @default(translation)
+  prompt      String
+  audioUrl    String?
+  options     Json?
+  answer      String
+  variants    Json?
+  explanation String
+  difficulty  Int @default(1)
+  lesson      Lesson @relation(fields:[lessonId],references:[id],onDelete:Cascade)
+  history     ExerciseHistory[]
+  reviews     SpacedRepetition[]
+  @@index([lessonId])
+}
+model UserSkillProgress {
+  id            String @id @default(cuid())
+  userId        String
+  skillId       String
+  crownLevel    Int @default(0)
+  correctCount  Int @default(0)
+  wrongCount    Int @default(0)
+  lastPracticed DateTime?
+  user          User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  skill         Skill @relation(fields:[skillId],references:[id],onDelete:Cascade)
+  @@unique([userId,skillId])
+}
+model LessonCompletion {
+  id          String @id @default(cuid())
+  userId      String
+  lessonId    String
+  accuracy    Float
+  xpEarned    Int
+  completedAt DateTime @default(now())
+  user        User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  lesson      Lesson @relation(fields:[lessonId],references:[id],onDelete:Cascade)
+  @@index([userId,completedAt])
+  @@unique([userId,lessonId])
+}
+model ExerciseHistory {
+  id          String @id @default(cuid())
+  userId      String
+  exerciseId  String
+  isCorrect   Boolean
+  timeMs      Int @default(0)
+  attemptedAt DateTime @default(now())
+  user        User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  exercise    Exercise @relation(fields:[exerciseId],references:[id],onDelete:Cascade)
+  @@index([userId,attemptedAt])
+}
+model SpacedRepetition {
+  id            String @id @default(cuid())
+  userId        String
+  exerciseId    String
+  easeFactor    Float @default(2.5)
+  intervalDays  Float @default(1)
+  nextReviewAt  DateTime @default(now())
+  repetitions   Int @default(0)
+  user          User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  exercise      Exercise @relation(fields:[exerciseId],references:[id],onDelete:Cascade)
+  @@unique([userId,exerciseId])
+  @@index([userId,nextReviewAt])
+}
+model QuestProgress {
+  id        String @id @default(cuid())
+  userId    String
+  questDate String
+  questType String
+  target    Int
+  progress  Int @default(0)
+  completed Boolean @default(false)
+  user      User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@unique([userId,questDate,questType])
+}
+model Achievement {
+  id          String @id @default(cuid())
+  code        String @unique
+  title       String
+  description String
+  icon        String
+  userLinks   UserAchievement[]
+}
+model UserAchievement {
+  id            String @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+  user          User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  achievement   Achievement @relation(fields:[achievementId],references:[id],onDelete:Cascade)
+  @@unique([userId,achievementId])
+}
+model Friend {
+  id        String @id @default(cuid())
+  userAId   String
+  userBId   String
+  status    FriendStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  userA     User @relation("friendA",fields:[userAId],references:[id],onDelete:Cascade)
+  userB     User @relation("friendB",fields:[userBId],references:[id],onDelete:Cascade)
+  @@unique([userAId,userBId])
+}
+model UserEvent {
+  id        String @id @default(cuid())
+  userId    String?
+  eventType String
+  payload   Json?
+  createdAt DateTime @default(now())
+  user      User? @relation(fields:[userId],references:[id],onDelete:SetNull)
+  @@index([eventType,createdAt])
+}
+
+model Vocabulary {
+  id       String @id @default(cuid())
+  lessonId String
+  word     String
+  meaning  String
+  example  String @default("")
+  audioUrl String?
+  lesson   Lesson @relation(fields:[lessonId],references:[id],onDelete:Cascade)
+  @@index([lessonId])
+}
+
+model PasswordResetToken {
+  id        String @id @default(cuid())
+  userId    String
+  tokenHash String @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@index([userId])
+}
